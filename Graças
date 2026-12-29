@@ -1,0 +1,63 @@
+name: Build CuboRec APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Instalar o Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # O servidor do GitHub (ubuntu-latest) já vem com o Android SDK instalado.
+      # Este passo só garante a plataforma 35 e as ferramentas; se falhar, o Gradle baixa o que faltar.
+      - name: Garantir plataforma e ferramentas do Android
+        continue-on-error: true
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKM="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKM" ]; then SDKM="$(ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | head -n 1)"; fi
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Preparar o Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compilar o APK
+        run: gradle assembleRelease assembleDebug --no-daemon --stacktrace
+
+      - name: Guardar o APK final (release, otimizado)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuboRec-APK
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Guardar o APK de reserva (debug)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuboRec-APK-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+
+      - name: Guardar relatórios se falhar
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-de-erro
+          path: |
+            app/build/reports
+            app/build/outputs/logs
+          if-no-files-found: ignore
